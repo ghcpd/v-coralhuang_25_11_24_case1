@@ -1,0 +1,303 @@
+User: You are a software engineer in a cross-platform execution environment (Linux / macOS / Windows). Core logic, Django commands, and tests must work uniformly.
+Goal: Use `input.json` (do NOT modify it) to fix the Django code so province list updates appear immediately after create/update/delete while keeping caching benefits.
+
+---
+### Summary (from input.json)
+ID REG-001 | Regression | High severity.
+Problem: `get_all_provinces()` cached (TTL 3600s) without invalidation → stale list for up to 1h.
+Expected: Near real-time freshness.
+Root Cause: Missing cache invalidation on Province mutations.
+Workaround: Manual cache flush.
+Fix Direction: Signals (post_save/post_delete) delete cache key `provinces`.
+
+---
+### Required Outcome
+After create/update/delete: next read shows latest list immediately; cache still used between mutations.
+
+---
+### Core Tasks
+1. If no Django project: scaffold minimal project + `regions` app + `Province` model.
+2. Implement `my_model_cache(key='provinces', timeout=3600)` decorator (query on miss, store TTL, return cached on hit).
+3. Add invalidation: signals delete cache key on post_save/post_delete.
+4. Implement `get_all_provinces()` using decorator.
+5. Expose REST endpoints: GET list, POST create, PUT update, DELETE remove.
+6. Add tests (unit + curl integration) proving freshness.
+7. Provide scripts for multiple OS: Bash (`setup.sh`, `run.sh`, `test.sh`) and PowerShell (`setup.ps1`, `run.ps1`, `test.ps1`), plus `Dockerfile`.
+8. Write `README.md` (bug, root cause, fix, usage, multi-OS notes).
+9. Output final summary of changes.
+
+---
+### Constraints
+Do not edit `input.json`. English only. Scripts idempotent. Use SQLite. Simple Django cache (local memory if needed). Provide both Bash and PowerShell scripts; avoid OS-specific assumptions (no hard dependency on `nohup` in PowerShell). Ensure `PORT` variable supported: Bash `export PORT=8000`; PowerShell `$env:PORT=8000`.
+
+Cross-platform hints:
+PowerShell start (foreground): `python manage.py runserver 0.0.0.0:$env:PORT`.
+Background (optional): `Start-Process python -ArgumentList 'manage.py','runserver','0.0.0.0:'+$env:PORT -WindowStyle Hidden`.
+Use curl on Windows (install if missing) or Python's `requests` fallback if curl unavailable.
+
+### Multi-OS Script Requirements
+`setup.ps1` mirrors `setup.sh` (pip upgrade, install deps, migrate).
+`run.ps1` sets default port and starts server (supports re-run without duplicate binding).
+`test.ps1` runs Django tests then performs HTTP checks (create/update/delete provinces). Exit with non-zero on failures.
+
+---
+### Decorator Requirements
+On miss: fetch DB, serialize to list of dicts `{id,name}`, store with TTL. On hit: return cached data. No swallowing exceptions.
+
+---
+### Invalidation (Preferred)
+`regions/signals.py`:
+```
+from django.db.models.signals import post_save, post_delete
+from django.dispatch import receiver
+from django.core.cache import cache
+from .models import Province
+
+CACHE_KEY = 'provinces'
+
+@receiver(post_save, sender=Province)
+@receiver(post_delete, sender=Province)
+def invalidate_province_cache(**kwargs):
+    cache.delete(CACHE_KEY)
+```
+Import signals via `apps.py` or `__init__.py`.
+
+---
+### Tests Must Cover
+1. First list call populates cache.
+2. Create Province → list includes new item.
+3. Update name → list shows updated name.
+4. Delete → list excludes item.
+5. (Optional) Cache key changed/cleared.
+
+Integration (`test.sh`): start server; curl GET /provinces/ (200); POST create; verify name; PUT update; verify new name; DELETE; verify absence. Fail on any mismatch.
+
+---
+### Scripts
+`setup.sh`: upgrade pip, install Django deps, run migrations (safe repeat).
+`run.sh`: PORT default 8000, nohup runserver, wait until healthy, reuse if running.
+`test.sh`: ensure server, run unit tests then curl flow; exit non-zero on failure.
+`Dockerfile`: python:3.11-slim, install deps, copy project, run setup then test.
+
+---
+### README Essentials
+Purpose, regression summary, root cause, fix (signals + decorator), usage commands:
+```
+bash setup.sh
+bash run.sh
+bash test.sh
+docker build -t provinces .
+docker run --rm provinces
+```
+Reproduce (pre-fix) description of stale cache.
+
+---
+### Acceptance Checklist
+[ ] Django project runnable
+[ ] Province model
+[ ] Caching decorator
+[ ] Invalidation on mutations
+[ ] Tests pass
+[ ] Curl functional checks pass
+[ ] Scripts + Dockerfile present
+[ ] README updated
+
+---
+### Non-Goals
+Removing caching, complex infra, editing `input.json`.
+
+---
+### Optional Enhancements
+Refresh endpoint, metrics, ETag/Last-Modified.
+
+Proceed: Load JSON → Inspect code → Implement fixes → Tests → Summary.
+
+
+GitHub Copilot: Created 7 todos
+
+Starting: *Scaffold Django project and regions app* (1/7)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/provinces_project)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/manage.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/provinces_project/settings.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/provinces_project/urls.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/provinces_project/asgi.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/provinces_project/wsgi.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/provinces_project/__init__.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/__init__.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/apps.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/models.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/admin.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/urls.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/signals.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/decorators.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/services.py)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/views.py)
+
+Using "Apply Patch"
+
+
+```
+
+```
+
+
+Completed: *Scaffold Django project and regions app* (1/7)
+
+Starting: *Implement Province model, caching decorator, signals, services, views, URLs* (2/7)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/migrations)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/migrations/__init__.py)
+
+Continue to iterate?
+[object Object]
+
+Made changes.
+
+User: @agent Continue: "Continue to iterate?"
+
+GitHub Copilot: Completed: *Implement Province model, caching decorator, signals, services, views, URLs* (2/7)
+
+Starting: *Configure settings, cache, URLs, requirements* (3/7)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/requirements.txt)
+
+Completed: *Configure settings, cache, URLs, requirements* (3/7)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/tests.py)
+
+Completed: *Add unit tests for caching and invalidation* (4/7)
+
+Starting: *Add integration scripts (bash/powershell) and Dockerfile* (5/7)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/setup.sh)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/run.sh)
+
+Using "Apply Patch"
+
+
+```
+
+```
+
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/test.sh)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/setup.ps1)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/run.ps1)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/test.ps1)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/Dockerfile)
+
+Completed: *Add integration scripts (bash/powershell) and Dockerfile* (5/7)
+
+Created [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/README.md)
+
+Completed: *Write README with bug summary and usage* (6/7)
+
+Starting: *Run tests and integration checks* (7/7)
+
+Ran terminal command: powershell -ExecutionPolicy Bypass -File setup.ps1
+
+Ran terminal command: powershell -ExecutionPolicy Bypass -File test.ps1
+
+Using "Apply Patch"
+
+
+```
+
+```
+
+
+Ran terminal command: powershell -ExecutionPolicy Bypass -File test.ps1
+
+Using "Apply Patch"
+
+
+```
+
+```
+
+
+Ran terminal command: powershell -ExecutionPolicy Bypass -File test.ps1
+
+Using "Apply Patch"
+
+
+```
+
+```
+
+
+Using "Apply Patch"
+
+Read [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/test.ps1#70-70), lines 70 to 110
+
+Using "Apply Patch"
+
+
+```
+
+```
+
+
+Ran terminal command: powershell -ExecutionPolicy Bypass -File test.ps1
+
+Completed: *Run tests and integration checks* (7/7)
+
+Read [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/migrations)
+
+Read [](file:///c%3A/Bug_Bash/25_11_24/v-coralhuang_25_11_24_case1/provinces_project/regions/migrations/0001_initial.py)
+
+Summary:
+- Scaffolding completed: Django project provinces_project with `regions` app and `Province` model (SQLite).
+- Caching decorator `my_model_cache` added; `get_all_provinces` now cached and returns list of `{id, name}`.
+- Cache invalidation via `post_save`/`post_delete` signals clears key `provinces`.
+- REST endpoints: `GET/POST /provinces/`, `GET/PUT/DELETE /provinces/<id>/`.
+- Unit tests cover cache population and invalidation; integration scripts (Bash/PowerShell) exercise create/update/delete freshness.
+- Scripts: `setup.sh|ps1`, `run.sh|ps1`, `test.sh|ps1`; Dockerfile builds and runs tests.
+- README documents regression, fix, usage, and multi-OS notes.
+
+Tests:
+- PowerShell test.ps1 (unit + integration) passed.
+
+Usage:
+```powershell
+./setup.ps1
+$env:PORT=8000; ./run.ps1
+./test.ps1
+```
+or
+```bash
+bash setup.sh
+bash run.sh
+bash test.sh
+```
+Docker: `docker build -t provinces .` then `docker run --rm provinces`.
+
+Freshness is restored: any create/update/delete invalidates cache; next read repopulates immediately while retaining cached reads between mutations.
+
+Made changes.
