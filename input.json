@@ -1,0 +1,38 @@
+{
+  "id": "REG-001",
+  "title": "Province list not refreshed after create/update due to stale cache",
+  "category": "Regression",
+  "severity": "High",
+  "component": "Province configuration service",
+  "description": "After introducing a caching decorator, newly added or modified Province records do not appear on the frontend for up to one hour.",
+  "previous_behavior": "New or updated Province appears immediately after backend change.",
+  "current_behavior": "New or updated Province is invisible until cache TTL (3600s) expires.",
+  "expected_behavior": "Province list reflects create/update within seconds (near real-time consistency).",
+  "impact": "Users believe data changes failed; business perceives production fault.",
+  "root_cause": "Cache populated without any invalidation on Province create/update/delete events.",
+  "trigger_conditions": ["Any Province create", "Any Province update", "Any Province delete"],
+  "time_window": "Within 1h after modification (cache timeout)",
+  "cache_key": "provinces",
+  "cache_ttl_seconds": 3600,
+  "environment": {
+    "backend": "Django ORM (Province model)",
+    "cache_layer": "Custom decorator my_model_cache (likely Redis or memory)",
+    "frontend": "Province list page consuming get_all_provinces()"
+  },
+  "reproduction_steps": [
+    "Call get_all_provinces(); note province count N.",
+    "Create a new Province (e.g., name=Testland) via admin/backend.",
+    "Call get_all_provinces() again within < 3600s.",
+    "Observe returned list still size N (missing Testland)."
+  ],
+  "sample_code_before": "def get_all_provinces():\n    return list(Province.objects.all())",
+  "sample_code_after": "@my_model_cache(key='provinces', timeout=3600)\ndef get_all_provinces():\n    return list(Province.objects.all())",
+  "observed_log_snippet": "INFO get_all_provinces cache hit key=provinces ttl_remaining=3587",
+  "missing_mechanisms": ["Cache invalidation on Province save/delete", "Manual refresh endpoint", "Versioned cache keys"],
+  "regression_reason": "Behavior degraded vs prior immediate consistency; introduction of caching created stale reads.",
+  "temporary_workaround": "Manually flush cache key 'provinces' after each change.",
+  "proposed_fix_summary": "Add signal or post-save hook to delete cache key 'provinces' on Province create/update/delete.",
+  "validation_hint": "After fix, repeat reproduction; second call should show new Province immediately.",
+  "tags": ["cache", "stale-data", "consistency", "regression"],
+  "status": "Open"
+}
